@@ -1,5 +1,5 @@
 import React, { createContext, useState, useContext, useEffect, useCallback, useRef } from 'react';
-import { supabase } from '@/lib/supabase';
+import { AUTH_STORAGE_KEY, supabase } from '@/lib/supabase';
 import { useToast } from "@/components/ui/use-toast";
 import { findEmployeeById, findEmployeeByEmail } from '@/lib/storage/employeeStorage';
 import { useLoading } from '@/contexts/LoadingContext';
@@ -15,10 +15,13 @@ export const AdminAuthProvider = ({ children }) => {
   const [adminProfileLoading, setAdminProfileLoading] = useState(false); 
   const { toast } = useToast();
   const { addLoadingMessage, removeLoadingMessage } = useLoading();
-  const { user: sharedAuthUser, authContextLoading } = useAuth();
+  const { user: sharedAuthUser, authContextLoading, _setUserRaw: setSharedAuthUser } = useAuth();
   const adminProfileRef = useRef(null);
+  const profileRequestId = useRef(0);
+  const logoutInProgress = useRef(false);
 
   const resetAdminState = useCallback(() => {
+    profileRequestId.current += 1;
     adminProfileRef.current = null;
     setAdminProfile(null);
     setIsAdmin(false);
@@ -36,11 +39,14 @@ export const AdminAuthProvider = ({ children }) => {
         return;
     }
 
+    if (logoutInProgress.current) return;
+    const requestId = ++profileRequestId.current;
     const profileMsgId = addLoadingMessage("Fetching admin profile details...");
     setAdminProfileLoading(true);
 
     try {
       const employeeProfile = await findEmployeeById(supabaseUserId);
+      if (requestId !== profileRequestId.current || logoutInProgress.current) return;
       
       if (employeeProfile && (employeeProfile.role === 'admin' || employeeProfile.role === 'superadmin' || employeeProfile.role === 'staff')) {
         adminProfileRef.current = employeeProfile;
@@ -57,6 +63,7 @@ export const AdminAuthProvider = ({ children }) => {
         }
       }
     } catch (error) {
+      if (requestId !== profileRequestId.current || logoutInProgress.current) return;
       console.error('[AdminAuthContext] Error fetching admin profile:', error.message);
       if (isExplicitAdminLogin) {
         toast({ title: "Admin Profile Error", description: `Could not fetch admin details: ${error.message}`, variant: "destructive" });
@@ -64,7 +71,7 @@ export const AdminAuthProvider = ({ children }) => {
       resetAdminState();
     } finally {
       removeLoadingMessage(profileMsgId);
-      setAdminProfileLoading(false);
+      if (requestId === profileRequestId.current) setAdminProfileLoading(false);
     }
   }, [toast, addLoadingMessage, removeLoadingMessage, resetAdminState]);
 
@@ -72,6 +79,7 @@ export const AdminAuthProvider = ({ children }) => {
     let active = true;
 
     const synchronizeAdmin = async () => {
+      if (logoutInProgress.current) return;
       if (authContextLoading || sharedAuthUser === undefined) {
         if (adminUser === undefined) setAdminAuthLoading(true);
         return;
@@ -142,16 +150,36 @@ export const AdminAuthProvider = ({ children }) => {
   };
 
   const adminLogout = async () => {
+    if (logoutInProgress.current) return;
+    logoutInProgress.current = true;
     setAdminAuthLoading(true);
     try {
-      const { error } = await supabase.auth.signOut();
-      if (error) throw error;
-      toast({ title: "Logged Out", description: "Admin session ended." });
-    } catch (error) {
-      console.error('Logout error:', error);
-    } finally {
+      let localOnly = false;
+      try {
+        const { error } = await supabase.auth.signOut();
+        if (error) throw error;
+      } catch (error) {
+        console.warn('Supabase could not revoke the session. Clearing the browser session.', error);
+        await supabase.auth.stopAutoRefresh();
+        window.localStorage.removeItem(AUTH_STORAGE_KEY);
+        window.localStorage.removeItem(`${AUTH_STORAGE_KEY}-code-verifier`);
+        localOnly = true;
+      }
+
+      setSharedAuthUser(null);
       setAdminUser(null);
       resetAdminState();
+      if (localOnly) {
+        // Reinitialize the SDK without the old session or any in-flight refresh.
+        window.location.replace('/admin-panel');
+      } else {
+        toast({ title: "Logged Out", description: "Admin session ended." });
+      }
+    } catch (error) {
+      console.error('Logout error:', error);
+      toast({ title: "Unable to Log Out", description: "Please try signing out again.", variant: "destructive" });
+    } finally {
+      logoutInProgress.current = false;
       setAdminAuthLoading(false);
     }
   };
