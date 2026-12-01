@@ -417,7 +417,7 @@ const AdminPurchaseAgreementPage = () => {
 
         <Card className="overflow-hidden border-slate-200 shadow-xl">
           <CardContent className="p-0">
-            <div className="bg-white">
+            <div className="bg-white text-slate-900" data-admin-light-surface>
               <AgreementDocument purchase={purchase} signatureImageUrl="" exportMode={false} />
               <div className="px-5 pb-8 sm:px-8 sm:pb-5 lg:px-12">
                 <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-6">
@@ -452,7 +452,7 @@ const AdminPurchaseAgreementPage = () => {
         </Card>
       </div>
       <div className="pointer-events-none fixed -left-[9999px] top-0 opacity-0">
-        <div ref={exportDocumentRef}>
+        <div ref={exportDocumentRef} data-admin-light-surface>
           <AgreementDocument purchase={purchase} signatureImageUrl={signatureImageUrl} exportMode={true} />
         </div>
       </div>

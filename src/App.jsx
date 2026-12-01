@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { Toaster } from "@/components/ui/toaster";
+import { AdminThemeProvider } from '@/contexts/AdminThemeContext';
 import Layout from "@/components/Layout";
 import HomePage from "@/pages/HomePage";
 import Home2Page from "@/pages/Home2Page";
@@ -137,7 +138,7 @@ function App() {
   }, [user, authLoading, navigate, location.pathname, location.search]);
 
   return (
-    <>
+    <AdminThemeProvider>
       <AuthErrorDialog error={authError} retryAuth={retryAuth} />
       
       <Routes>
@@ -217,7 +218,7 @@ function App() {
       </Routes>
       <Toaster />
       <LoadingLog />
-    </>
+    </AdminThemeProvider>
   );
 }
 

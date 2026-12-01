@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Users, ShoppingCart, Briefcase, LogOut, ListChecks, Settings2, UserCircle, Menu, X, ChevronDown, ChevronRight, LayoutTemplate, Tag, CalendarDays, ShieldCheck, DollarSign, Mail, Package, Repeat2, Truck, LayoutDashboard, Newspaper, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Users, ShoppingCart, Briefcase, LogOut, ListChecks, Settings2, UserCircle, Menu, X, ChevronDown, ChevronRight, LayoutTemplate, Tag, CalendarDays, ShieldCheck, DollarSign, Mail, Package, Repeat2, Truck, LayoutDashboard, Newspaper, PanelLeftClose, PanelLeftOpen, Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { updateJob } from "@/lib/storage/jobStorage";
 import { format } from "date-fns";
@@ -43,6 +43,27 @@ import AdminEquipmentDetailPage from '@/pages/AdminEquipmentDetailPage';
 
 import { PermissionProvider, usePermissionContext } from '@/contexts/PermissionContext';
 import PermissionGate from '@/components/PermissionGate';
+import { useAdminTheme } from '@/contexts/AdminThemeContext';
+
+function AdminThemeToggle({ collapsed }) {
+  const { isDark, toggleTheme } = useAdminTheme();
+  const Icon = isDark ? Sun : Moon;
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className={`mb-1 h-10 w-full justify-start px-3 text-gray-300 hover:bg-blue-500/15 hover:text-white focus-visible:ring-offset-gray-900 ${collapsed ? 'md:justify-center' : ''}`}
+      onClick={toggleTheme}
+      aria-label="Dark Mode"
+      aria-pressed={isDark}
+      title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+    >
+      <Icon aria-hidden="true" className={`mr-3 h-4 w-4 shrink-0 ${isDark ? 'text-sky-300' : ''} ${collapsed ? 'md:mr-0' : ''}`} />
+      <span className={collapsed ? 'md:hidden' : ''}>Dark Mode</span>
+    </Button>
+  );
+}
 
 const PermissionDeniedPage = () => (
   <div className="flex flex-col items-center justify-center h-full p-6 bg-white rounded-lg shadow-sm border border-gray-100 m-4">
@@ -382,14 +403,14 @@ const AdminDashboardContent = () => {
                               to={tab.path}
                               className={`group flex min-h-9 w-full items-center rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                                 isActive
-                                  ? 'bg-primary text-white shadow-sm shadow-primary/20'
+                                  ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/20'
                                   : 'text-gray-400 hover:bg-gray-800 hover:text-white'
                               }`}
                               onClick={() => setIsMobileMenuOpen(false)}
                             >
-                              <tab.icon className={`mr-3 h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-gray-500 group-hover:text-white'}`} />
+                              <tab.icon className={`mr-3 h-4 w-4 shrink-0 ${isActive ? 'text-primary-foreground' : 'text-gray-500 group-hover:text-white'}`} />
                               <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
-                              {isActive && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-white/60" />}
+                              {isActive && <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />}
                             </Link>
                           );
                         })}
@@ -412,7 +433,7 @@ const AdminDashboardContent = () => {
                   to={tab.path}
                   className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition-colors ${
                     isActive
-                      ? 'bg-primary text-white shadow-sm shadow-primary/20'
+                      ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/20'
                       : 'text-gray-400 hover:bg-gray-800 hover:text-white'
                   }`}
                   aria-label={tab.label}
@@ -437,6 +458,7 @@ const AdminDashboardContent = () => {
                 <p className="text-xs text-gray-500 truncate">{adminUser?.email}</p>
               </div>
            </div>
+           <AdminThemeToggle collapsed={isDesktopNavCollapsed} />
            <Button
               variant='ghost'
               className={`w-full justify-start text-red-400 hover:bg-red-500/10 hover:text-red-300 h-10 px-3 ${isDesktopNavCollapsed ? 'md:justify-center' : ''}`}

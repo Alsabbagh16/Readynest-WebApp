@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/use-toast";
 const InvoiceDocument = ({ invoiceData, purchase, exportMode = false }) => (
   <div
     id={exportMode ? "invoice-export-area" : "invoice-printable-area"}
+    data-admin-light-surface
     className={`mx-auto text-slate-900 bg-white shadow-sm border border-slate-200 min-h-[800px] flex flex-col ${
       exportMode ? "w-[800px] p-12" : "w-full max-w-[800px] p-4 sm:p-6 md:p-12 overflow-hidden"
     }`}

@@ -203,12 +203,20 @@ const NewestCustomersList = ({ customers, loading }) => (
   </Card>
 );
 
-const getHeatmapClassName = (intensity) => {
-  if (intensity >= 0.85) return 'bg-blue-700 text-white';
-  if (intensity >= 0.65) return 'bg-blue-500 text-white';
-  if (intensity >= 0.4) return 'bg-blue-300 text-blue-950';
-  if (intensity > 0) return 'bg-blue-100 text-blue-900';
-  return 'bg-slate-50 text-slate-400';
+const BOOKING_HEATMAP_COLORS = [
+  { background: 'bg-slate-50 dark:bg-[#24334a]', text: 'text-slate-400 dark:text-slate-300', outline: 'ring-1 ring-slate-100 dark:ring-slate-600' },
+  { background: 'bg-blue-100 dark:bg-[#1c3b5a]', text: 'text-blue-900 dark:text-sky-100' },
+  { background: 'bg-blue-300 dark:bg-[#285d90]', text: 'text-blue-950 dark:text-white' },
+  { background: 'bg-blue-500 dark:bg-[#72b3f3]', text: 'text-white dark:text-slate-950' },
+  { background: 'bg-blue-700 dark:bg-[#b7dcff]', text: 'text-white dark:text-slate-950' },
+];
+
+const getHeatmapColor = (intensity) => {
+  if (intensity >= 0.85) return BOOKING_HEATMAP_COLORS[4];
+  if (intensity >= 0.65) return BOOKING_HEATMAP_COLORS[3];
+  if (intensity >= 0.4) return BOOKING_HEATMAP_COLORS[2];
+  if (intensity > 0) return BOOKING_HEATMAP_COLORS[1];
+  return BOOKING_HEATMAP_COLORS[0];
 };
 
 const BookingRequestHeatmap = ({ heatmap, loading, compact = false }) => {
@@ -242,25 +250,26 @@ const BookingRequestHeatmap = ({ heatmap, loading, compact = false }) => {
                 {days.map((day) => (
                   <React.Fragment key={day.day_index}>
                     <div className={`${compact ? 'text-xs' : 'text-sm'} flex items-center font-bold text-slate-600`}>{day.day_label}</div>
-                    {day.slots.map((slot) => (
-                      <div
-                        key={`${day.day_index}-${slot.slot_index}`}
-                        className={`${compact ? 'h-8 rounded-lg text-xs' : 'h-14 rounded-xl text-sm'} flex items-center justify-center font-bold transition ${getHeatmapClassName(Number(slot.intensity || 0))}`}
-                        title={`${day.day_label}, ${slot.slot_label}: ${slot.request_count} request${slot.request_count === 1 ? '' : 's'}`}
-                      >
-                        {slot.request_count}
-                      </div>
-                    ))}
+                    {day.slots.map((slot) => {
+                      const { background, text } = getHeatmapColor(Number(slot.intensity || 0));
+                      return (
+                        <div
+                          key={`${day.day_index}-${slot.slot_index}`}
+                          className={`${compact ? 'h-8 rounded-lg text-xs' : 'h-14 rounded-xl text-sm'} flex items-center justify-center font-bold transition ${background} ${text}`}
+                          title={`${day.day_label}, ${slot.slot_label}: ${slot.request_count} request${slot.request_count === 1 ? '' : 's'}`}
+                        >
+                          {slot.request_count}
+                        </div>
+                      );
+                    })}
                   </React.Fragment>
                 ))}
               </div>
               <div className={`${compact ? 'mt-3 gap-1.5 text-[10px]' : 'mt-4 gap-2 text-xs'} flex items-center justify-end font-semibold text-slate-400`}>
                 <span>Low</span>
-                <span className={`${compact ? 'h-2 w-4' : 'h-3 w-6'} rounded bg-slate-50 ring-1 ring-slate-100`} />
-                <span className={`${compact ? 'h-2 w-4' : 'h-3 w-6'} rounded bg-blue-100`} />
-                <span className={`${compact ? 'h-2 w-4' : 'h-3 w-6'} rounded bg-blue-300`} />
-                <span className={`${compact ? 'h-2 w-4' : 'h-3 w-6'} rounded bg-blue-500`} />
-                <span className={`${compact ? 'h-2 w-4' : 'h-3 w-6'} rounded bg-blue-700`} />
+                {BOOKING_HEATMAP_COLORS.map(({ background, outline }) => (
+                  <span key={background} aria-hidden="true" className={`${compact ? 'h-2 w-4' : 'h-3 w-6'} rounded ${background} ${outline || ''}`} />
+                ))}
                 <span>High</span>
               </div>
             </div>
