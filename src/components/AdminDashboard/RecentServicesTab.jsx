@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { 
   Table, 
@@ -146,12 +146,9 @@ const RecentServicesTab = ({ onStartJob, refreshTrigger }) => {
   });
   const [isSharingJob, setIsSharingJob] = useState(false);
   const { adminProfile } = useAdminAuth();
-  const { hasPerm, isSuperadmin, hasUiRoles, currentEmployee } = usePermissionContext();
+  const { hasPerm, isSuperadmin, hasUiRoles } = usePermissionContext();
   const { toast } = useToast();
-
-  useEffect(() => {
-    fetchJobs(1, true);
-  }, [adminProfile, refreshTrigger, hasPerm, isSuperadmin, hasUiRoles, currentEmployee]);
+  const jobsRequestId = useRef(0);
 
   const handlePageChange = (newPage) => {
     setPagination(prev => ({ ...prev, currentPage: newPage }));
@@ -166,80 +163,50 @@ const RecentServicesTab = ({ onStartJob, refreshTrigger }) => {
     }));
   };
 
-  const fetchJobs = async (page = 1, resetPagination = false) => {
+  const fetchJobs = useCallback(async () => {
+    const requestId = ++jobsRequestId.current;
+    setLoading(true);
     try {
-      setLoading(true);
-      
-      // Fetch all jobs for client-side filtering
-      let query = supabase
-        .from('jobs')
-        .select(`
+      const jobsForList = [];
+      const pageSize = 500;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase
+          .rpc('get_admin_list_jobs')
+          .select(`
             *,
             purchase:purchases(product_name, purchase_ref_id, is_subscription),
             user:profiles(first_name, last_name, email, phone)
-        `)
-        .order('preferred_date', { ascending: false });
+          `)
+          .order('preferred_date', { ascending: false })
+          .order('job_ref_id')
+          .range(offset, offset + pageSize - 1);
 
-      // Task 6 Logic: if isSuperadmin OR (hasUiRoles AND hasPerm('jobs.view_all')) -> fetch all
-      const canViewAll = isSuperadmin || (hasUiRoles && hasPerm('jobs.view_all'));
-
-      if (!canViewAll) {
-        // Use currentEmployee.id (from employees table) for filtering assigned_employees_ids
-        const employeeId = currentEmployee?.id;
-        
-        if (employeeId) {
-          // Filter by assigned employee ID
-          query = query.contains('assigned_employees_ids', [employeeId]);
-        } else if (adminProfile?.id) {
-          // Fallback to adminProfile.id if currentEmployee not available
-          query = query.contains('assigned_employees_ids', [adminProfile.id]);
-        }
+        if (requestId !== jobsRequestId.current) return;
+        if (error) throw error;
+        jobsForList.push(...(data || []));
+        if (!data || data.length < pageSize) break;
       }
 
-      const { data, error } = await query;
-
-      if (error) {
-        console.error("Error fetching jobs:", error, {
-          hasUiRoles,
-          isSuperadmin,
-          employeeId: currentEmployee?.id,
-          profileId: adminProfile?.id,
-          errorDetails: error
-        });
-        throw error;
-      }
-      
-      // Set all jobs for client-side filtering
-      setJobs(data || []);
-      
-      // Get total count for pagination
-      const totalCount = data?.length || 0;
-      
-      if (resetPagination) {
-        setPagination(prev => ({
-          ...prev,
-          currentPage: 1,
-          totalItems: totalCount,
-          totalPages: Math.ceil(totalCount / prev.itemsPerPage)
-        }));
-      } else {
-        setPagination(prev => ({
-          ...prev,
-          totalItems: totalCount,
-          totalPages: Math.ceil(totalCount / prev.itemsPerPage)
-        }));
-      }
+      setJobs(jobsForList);
+      setPagination((prev) => ({ ...prev, currentPage: 1 }));
     } catch (error) {
-      console.error("Failed to fetch jobs:", error, {
-        hasUiRoles,
-        isSuperadmin,
-        employeeId: currentEmployee?.id,
-        profileId: adminProfile?.id,
-      });
+      if (requestId !== jobsRequestId.current) return;
+      setJobs([]);
+      toast({ title: 'Unable to Load Jobs', description: error.message, variant: 'destructive' });
     } finally {
-      setLoading(false);
+      if (requestId === jobsRequestId.current) setLoading(false);
     }
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    if (!adminProfile?.id) {
+      setJobs([]);
+      setLoading(false);
+      return;
+    }
+    fetchJobs();
+    return () => { jobsRequestId.current++; };
+  }, [adminProfile?.id, refreshTrigger, hasPerm, fetchJobs]);
 
   const getStatusColor = (status) => {
     switch (status?.toLowerCase()) {
@@ -322,7 +289,7 @@ const RecentServicesTab = ({ onStartJob, refreshTrigger }) => {
         description: `${shareDialogJob.job_ref_id} is now visible on the part-time job board.`,
       });
       setShareDialogJob(null);
-      fetchJobs(1, true);
+      fetchJobs();
     } catch (error) {
       toast({
         title: 'Unable to Share Job',
