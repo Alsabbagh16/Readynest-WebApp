@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { subscriptionApi } from '@/lib/api/subscriptionApi';
 import type {
   FollowUpCard,
@@ -9,30 +10,80 @@ import type {
   SubscriptionStatusFilter,
 } from '@/types/subscription';
 
+type UnbookedNotice = { current: string[]; unseen: string[] };
+
+const readUnbookedNotice = (key: string): UnbookedNotice | null => {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(key) || 'null');
+    return Array.isArray(saved?.current) && Array.isArray(saved?.unseen) ? saved : null;
+  } catch {
+    return null;
+  }
+};
+
 export const useSubscriptionDashboard = () => {
+  const { adminUser } = useAdminAuth();
   const [subscriptions, setSubscriptions] = useState<SubscriptionDashboardRow[]>([]);
   const [followUpQueue, setFollowUpQueue] = useState<FollowUpCard[]>([]);
   const [statusFilter, setStatusFilter] = useState<SubscriptionStatusFilter>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [newUnbookedCount, setNewUnbookedCount] = useState(0);
+  const noticeRef = useRef<{ key: string; notice: UnbookedNotice } | null>(null);
+  const subscriptionRequestId = useRef(0);
+  const noticeKey = adminUser?.id ? `readynest-unbooked-notice:${adminUser.id}` : null;
+
+  const refreshSubscriptions = useCallback(async () => {
+    const requestId = ++subscriptionRequestId.current;
+    const rows = await subscriptionApi.getSubscriptions();
+    if (requestId === subscriptionRequestId.current) setSubscriptions(rows);
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const subscriptionRows = await subscriptionApi.getSubscriptions();
-      const queueRows = await subscriptionApi.getFollowUpQueue();
-      setSubscriptions(subscriptionRows);
-      setFollowUpQueue(queueRows);
+      await refreshSubscriptions();
+      setFollowUpQueue(await subscriptionApi.getFollowUpQueue());
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError : new Error('Unable to load subscriptions.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshSubscriptions]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    if (!noticeKey) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void refreshSubscriptions().catch(() => { /* Retry on the next interval. */ });
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [noticeKey, refreshSubscriptions]);
+
+  useEffect(() => {
+    if (!noticeKey || loading || error) return;
+    const previous = noticeRef.current?.key === noticeKey ? noticeRef.current.notice : readUnbookedNotice(noticeKey);
+    const current = subscriptions
+      .filter((row) => row.status === 'unbooked')
+      .map((row) => `${row.client_id}:${row.latest_subscription_purchase_ref_id || ''}`);
+    const previousCurrent = new Set(previous?.current);
+    const previousUnseen = new Set(previous?.unseen);
+    const unseen = statusFilter === 'unbooked' || !previous
+      ? []
+      : current.filter((key) => previousUnseen.has(key) || !previousCurrent.has(key));
+    const notice = { current, unseen };
+    noticeRef.current = { key: noticeKey, notice };
+    setNewUnbookedCount(unseen.length);
+    try {
+      window.localStorage.setItem(noticeKey, JSON.stringify(notice));
+    } catch {
+      // The notification still works in the open dashboard.
+    }
+  }, [error, loading, noticeKey, statusFilter, subscriptions]);
 
   const filteredSubscriptions = useMemo(() => (
     statusFilter === 'all'
@@ -58,73 +109,26 @@ export const useSubscriptionDashboard = () => {
     setFollowUpQueue(await subscriptionApi.getFollowUpQueue());
   }, []);
 
-  const markScheduled = useCallback(async (clientId: string) => {
-    const previousSubscriptions = subscriptions;
-    setUpdatingId(clientId);
-    setSubscriptions((rows) => rows.map((row) => row.client_id === clientId ? { ...row, status: 'active', manually_paused: false } : row));
-    try {
-      await subscriptionApi.activateSubscription(clientId);
-      await refreshFollowUpCards();
-    } catch (requestError) {
-      setSubscriptions(previousSubscriptions);
-      throw requestError;
-    } finally {
-      setUpdatingId(null);
-    }
-  }, [refreshFollowUpCards, subscriptions]);
-
   const pauseSubscription = useCallback(async (clientId: string) => {
-    const previousSubscriptions = subscriptions;
-    const previousFilter = statusFilter;
     setUpdatingId(clientId);
-    setStatusFilter('paused');
-    setSubscriptions((rows) => rows.map((row) => row.client_id === clientId
-      ? { ...row, status: 'paused', manually_paused: true }
-      : row));
     try {
       await subscriptionApi.pauseSubscription(clientId);
-      setFollowUpQueue(await subscriptionApi.getFollowUpQueue());
-    } catch (requestError) {
-      setSubscriptions(previousSubscriptions);
-      setStatusFilter(previousFilter);
-      throw requestError;
+      setStatusFilter('paused');
+      await Promise.all([refreshSubscriptions(), refreshFollowUpCards()]);
     } finally {
       setUpdatingId(null);
     }
-  }, [statusFilter, subscriptions]);
+  }, [refreshFollowUpCards, refreshSubscriptions]);
 
   const resumeSubscription = useCallback(async (clientId: string) => {
-    const previousSubscriptions = subscriptions;
     setUpdatingId(clientId);
-    setSubscriptions((rows) => rows.map((row) => row.client_id === clientId
-      ? { ...row, status: 'active', manually_paused: false }
-      : row));
     try {
       await subscriptionApi.resumeSubscription(clientId);
-      await refreshFollowUpCards();
-    } catch (requestError) {
-      setSubscriptions(previousSubscriptions);
-      throw requestError;
+      await Promise.all([refreshSubscriptions(), refreshFollowUpCards()]);
     } finally {
       setUpdatingId(null);
     }
-  }, [refreshFollowUpCards, subscriptions]);
-
-  const unbookSubscription = useCallback(async (clientId: string) => {
-    const previousSubscriptions = subscriptions;
-    setUpdatingId(clientId);
-    setSubscriptions((rows) => rows.map((row) => row.client_id === clientId
-      ? { ...row, status: 'unbooked', manually_paused: false }
-      : row));
-    try {
-      await subscriptionApi.unbookSubscription(clientId);
-    } catch (requestError) {
-      setSubscriptions(previousSubscriptions);
-      throw requestError;
-    } finally {
-      setUpdatingId(null);
-    }
-  }, [subscriptions]);
+  }, [refreshFollowUpCards, refreshSubscriptions]);
 
   const createFollowUpCard = useCallback(async (clientId: string, note: string, importance: FollowUpImportance, reminderDate: string | null) => {
     setUpdatingId(clientId);
@@ -196,11 +200,10 @@ export const useSubscriptionDashboard = () => {
     error,
     updatingId,
     refresh,
-    markScheduled,
     followUp,
     pauseSubscription,
     resumeSubscription,
-    unbookSubscription,
+    newUnbookedCount,
     createFollowUpCard,
     updateFollowUpCard,
     completeFollowUpCard,

@@ -237,7 +237,7 @@ const SubscriptionManagementContent = () => {
     refresh,
     pauseSubscription,
     resumeSubscription,
-    unbookSubscription,
+    newUnbookedCount,
     createFollowUpCard,
     updateFollowUpCard,
     completeFollowUpCard,
@@ -302,21 +302,6 @@ const SubscriptionManagementContent = () => {
     }
   };
 
-  const handleUnbook = async (subscription) => {
-    try {
-      await unbookSubscription(subscription.client_id);
-      toast({
-        title: 'Subscription Unbooked',
-        description: `${subscription.client_name} has been moved to Unbooked.`,
-      });
-    } catch (requestError) {
-      toast({
-        title: 'Unable to Unbook',
-        description: requestError.message || 'The subscription status was restored.',
-        variant: 'destructive',
-      });
-    }
-  };
 
   const openCreateDialog = (subscription = null) => {
     setEditingCard(null);
@@ -426,6 +411,9 @@ const SubscriptionManagementContent = () => {
                 onClick={() => setStatusFilter(value)}
               >
                 {label}
+                {value === 'unbooked' && newUnbookedCount > 0 && (
+                  <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-800" aria-label={`${newUnbookedCount} newly unbooked`}>+${newUnbookedCount}</span>
+                )}
               </button>
             ))}
           </div>
@@ -498,10 +486,6 @@ const SubscriptionManagementContent = () => {
                         <DropdownMenuItem onSelect={() => handlePauseToggle(subscription)}>
                           {subscription.manually_paused ? <Play className="mr-2 h-4 w-4" /> : <Pause className="mr-2 h-4 w-4" />}
                           {subscription.manually_paused ? 'Resume Subscription' : 'Pause Subscription'}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => handleUnbook(subscription)} disabled={subscription.status === 'unbooked'}>
-                          <CalendarClock className="mr-2 h-4 w-4" />
-                          Unbook Subscription
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onSelect={() => openCreateDialog(subscription)}>
