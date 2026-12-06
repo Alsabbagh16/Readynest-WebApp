@@ -1,4 +1,4 @@
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
 import { v4 as uuidv4 } from 'uuid';
 import { supabase } from '@/lib/supabase';
 
@@ -59,7 +59,7 @@ export const generateEmployeeReportPdf = async ({ employee, report, attachmentNa
     ['Employee ID', employee.id],
     ['Type of Report', report.report_type],
     ['Reason', report.reason],
-    ['Description / Details', report.description],
+    ['Description / Details', report.description, Boolean(report.description_edited_at)],
     ['Date Issued', report.date_issued],
     ['Incident Date', report.incident_date],
     ['Severity Level', report.severity_level],
@@ -72,9 +72,9 @@ export const generateEmployeeReportPdf = async ({ employee, report, attachmentNa
     ['Status', report.status],
   ];
 
-  rows.forEach(([label, value]) => {
+  rows.forEach(([label, value, showEdited]) => {
     const valueLines = pdf.splitTextToSize(displayValue(value), 122);
-    const rowHeight = Math.max(8, valueLines.length * 4.5 + 3);
+    const rowHeight = Math.max(8, valueLines.length * 4.5 + 3) + (showEdited ? 4.5 : 0);
     if (y + rowHeight > 268) {
       pdf.addPage();
       y = 18;
@@ -86,6 +86,12 @@ export const generateEmployeeReportPdf = async ({ employee, report, attachmentNa
     pdf.text(label, 19, y);
     pdf.setFont('helvetica', 'normal');
     pdf.text(valueLines, 69, y);
+    if (showEdited) {
+      pdf.setFontSize(8);
+      pdf.setTextColor(105, 113, 125);
+      pdf.text('Edited', 69, y + valueLines.length * 4.5);
+      pdf.setTextColor(25, 35, 50);
+    }
     y += rowHeight + 2;
   });
 
@@ -144,4 +150,76 @@ export const createEmployeeReport = async ({ employee, adminProfile, values, fil
   const { data, error } = await supabase.from('employee_reports').insert({ ...report, pdf_path: pdfPath }).select().single();
   if (error) throw error;
   return data;
+};
+
+const removeReportFiles = async (report, paths) => {
+  const folder = `${report.employee_id}/reports/${report.id}/`;
+  const ownedPaths = [...new Set(paths.filter((path) => typeof path === 'string' && path.startsWith(folder)))];
+  if (!ownedPaths.length) return true;
+  try {
+    const { error } = await supabase.storage.from(BUCKET).remove(ownedPaths);
+    if (error) throw error;
+    return true;
+  } catch (error) {
+    console.warn('Unable to remove employee report files:', error.message);
+    return false;
+  }
+};
+
+export const updateEmployeeReport = async ({ employee, report, values, files, retainedAttachments }) => {
+  const folder = `${employee.id}/reports/${report.id}`;
+  const newPaths = [];
+  const attachmentPaths = [...retainedAttachments];
+  const updatedAt = new Date().toISOString();
+  const descriptionChanged = (report.description || '').trim() !== (values.description || '').trim();
+  const descriptionEditedAt = descriptionChanged ? updatedAt : report.description_edited_at;
+  try {
+    for (const file of files) {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '-');
+      const path = `${folder}/evidence-${uuidv4()}-${safeName}`;
+      const { error } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false, contentType: file.type || undefined });
+      if (error) throw error;
+      newPaths.push(path);
+      attachmentPaths.push({ name: file.name, path, type: file.type, size: file.size });
+    }
+
+    const pdfPath = `${folder}/employee-report-${uuidv4()}.pdf`;
+    const pdfBlob = await generateEmployeeReportPdf({
+      employee,
+      report: { ...report, ...values, description_edited_at: descriptionEditedAt },
+      attachmentNames: attachmentPaths.map((attachment) => attachment.name),
+    });
+    const { error: uploadError } = await supabase.storage.from(BUCKET).upload(pdfPath, pdfBlob, { contentType: 'application/pdf', upsert: false });
+    if (uploadError) throw uploadError;
+    newPaths.push(pdfPath);
+
+    const { error } = await supabase.from('employee_reports')
+      .update({
+        ...values,
+        attachment_paths: attachmentPaths,
+        pdf_path: pdfPath,
+        updated_at: updatedAt,
+        ...(descriptionChanged ? { description_edited_at: descriptionEditedAt } : {}),
+      })
+      .eq('id', report.id).eq('employee_id', employee.id).eq('updated_at', report.updated_at)
+      .select('id').single();
+    if (error) throw error;
+  } catch (error) {
+    await removeReportFiles(report, newPaths);
+    if (error.code === 'PGRST116') throw new Error('This report was changed or deleted. Close the editor and reload it before retrying.');
+    throw error;
+  }
+
+  const retainedPaths = new Set(retainedAttachments.map((attachment) => attachment.path));
+  const removedAttachments = (report.attachment_paths || []).filter((attachment) => !retainedPaths.has(attachment.path));
+  return removeReportFiles(report, [report.pdf_path, ...removedAttachments.map((attachment) => attachment.path)]);
+};
+
+export const deleteEmployeeReport = async (report) => {
+  const { data, error } = await supabase.from('employee_reports').delete()
+    .eq('id', report.id).eq('employee_id', report.employee_id).eq('updated_at', report.updated_at)
+    .select('employee_id, id, pdf_path, attachment_paths').single();
+  if (error?.code === 'PGRST116') throw new Error('This report was changed or deleted. Close the editor and reload it before retrying.');
+  if (error) throw error;
+  return removeReportFiles(data, [data.pdf_path, ...(data.attachment_paths || []).map((attachment) => attachment.path)]);
 };

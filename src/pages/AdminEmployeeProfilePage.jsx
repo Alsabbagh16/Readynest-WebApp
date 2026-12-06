@@ -1674,7 +1674,7 @@ const AdminEmployeeProfilePage = ({ employeeId = null, selfService = false }) =>
                     setRangeEndDate={setPerformanceRangeEndDate}
                     setRangeStartDate={setPerformanceRangeStartDate}
                 />
-                <EmployeeReportsCard employee={employee} adminProfile={adminProfile} canManage={Boolean(!selfService && canManageEmployees)} />
+                <EmployeeReportsCard employee={employee} adminProfile={adminProfile} canManage={Boolean(canManageEmployees && ['admin', 'superadmin'].includes(adminProfile?.role))} />
                 {!selfService && employee.is_part_timer && <EarningsCard
                     payouts={payoutRows}
                     totalEarned={totalEarned}
