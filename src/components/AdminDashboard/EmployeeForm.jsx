@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import EmployeeFormFields from '@/components/AdminDashboard/EmployeeFormFields';
 import { uploadEmployeePhoto } from '@/lib/storage/employeeStorage';
+import { parseOptionalPay } from '@/lib/employeeCompensation';
 
 const INITIAL_FORM_DATA = {
   id: '', email: '', mobile: '', address: '', position: '', positionId: '', departmentId: '',
@@ -11,11 +12,12 @@ const INITIAL_FORM_DATA = {
   preferredOffDay: '', role: 'employee', visibleInJobAssignment: true,
 };
 
-const EmployeeForm = ({ departments = [], employee, onSave, onCancel }) => {
+const EmployeeForm = ({ compensation, departments = [], employee, onSave, onCancel }) => {
   const { toast } = useToast();
   const isEditingEmployee = Boolean(employee);
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
   const [photoFile, setPhotoFile] = useState(null);
+  const [salaryBonus, setSalaryBonus] = useState(() => String(compensation?.bonus ?? ''));
   const [photoPreview, setPhotoPreview] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -96,6 +98,7 @@ const EmployeeForm = ({ departments = [], employee, onSave, onCancel }) => {
 
     setSubmitting(true);
     try {
+      if (compensation) parseOptionalPay(salaryBonus);
       let photoUrl = formData.photoUrl;
       if (photoFile) {
         const uploadedPhoto = await uploadEmployeePhoto(formData.id || employee.id, photoFile);
@@ -108,6 +111,7 @@ const EmployeeForm = ({ departments = [], employee, onSave, onCancel }) => {
         id: employee?.id || formData.id,
         photoUrl,
         position: selectedPosition?.name || '',
+        salaryBonus,
         visible_in_job_assignment: formData.visibleInJobAssignment,
       });
     } catch (error) {
@@ -127,6 +131,11 @@ const EmployeeForm = ({ departments = [], employee, onSave, onCancel }) => {
         isEditingEmployee={isEditingEmployee}
         photoPreview={photoPreview}
         positions={selectedDepartment?.positions || []}
+        salaryDetails={compensation ? {
+          baseSalary: compensation.positionSalaries[formData.positionId],
+          bonus: salaryBonus,
+          onBonusChange: setSalaryBonus,
+        } : null}
       />
       <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>Cancel</Button>

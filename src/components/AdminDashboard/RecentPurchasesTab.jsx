@@ -484,7 +484,7 @@ const RecentPurchasesTab = ({ refreshTrigger }) => {
                 </Badge>
               )}
               {needsJob && (
-                <Badge className="h-auto w-fit max-w-full px-1.5 py-0.5 text-[10px] leading-none bg-yellow-400 text-yellow-950 hover:bg-yellow-400">
+                <Badge className="h-auto w-fit max-w-full px-1.5 py-0.5 text-[10px] leading-none bg-yellow-400 text-yellow-950 hover:bg-yellow-400 dark:text-black">
                   NEEDS JOB
                 </Badge>
               )}

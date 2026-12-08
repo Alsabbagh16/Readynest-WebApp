@@ -6,7 +6,7 @@ import { Switch } from '@/components/ui/switch';
 
 const selectClassName = 'flex h-10 w-full items-center justify-between rounded-md border border-input bg-white px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-70';
 
-const EmployeeFormFields = ({ departments, formData, handleChange, handlePhotoChange, isEditingEmployee, photoPreview, positions }) => (
+const EmployeeFormFields = ({ departments, formData, handleChange, handlePhotoChange, isEditingEmployee, photoPreview, positions, salaryDetails }) => (
   <div className="space-y-7">
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="text-base font-bold text-slate-950">Profile photo</h2>
@@ -94,6 +94,19 @@ const EmployeeFormFields = ({ departments, formData, handleChange, handlePhotoCh
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="mb-4 text-base font-bold text-slate-950">Personal and employment details</h2>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {salaryDetails && (
+          <>
+            <div>
+              <Label htmlFor="emp-base-salary">Base Salary (BHD)</Label>
+              <Input id="emp-base-salary" value={salaryDetails.baseSalary ?? ''} placeholder="No salary set for this position" readOnly />
+              <p className="mt-1 text-xs text-muted-foreground">Inherited from the selected position.</p>
+            </div>
+            <div>
+              <Label htmlFor="emp-salary-bonus">Salary Bonus (BHD)</Label>
+              <Input id="emp-salary-bonus" inputMode="decimal" value={salaryDetails.bonus} onChange={(event) => salaryDetails.onBonusChange(event.target.value)} placeholder="Optional" />
+            </div>
+          </>
+        )}
         <div><Label htmlFor="emp-origin">Origin (Country)</Label><Input id="emp-origin" name="origin" value={formData.origin} onChange={handleChange} /></div>
         <div><Label htmlFor="emp-sex">Sex</Label><Input id="emp-sex" name="sex" value={formData.sex} onChange={handleChange} /></div>
         <div><Label htmlFor="emp-dateOfBirth">Date of Birth</Label><Input id="emp-dateOfBirth" name="dateOfBirth" type="date" value={formData.dateOfBirth} onChange={handleChange} /></div>

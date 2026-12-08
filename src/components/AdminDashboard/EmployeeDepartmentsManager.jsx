@@ -6,6 +6,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import PermissionGate from '@/components/PermissionGate';
 import { usePermissionContext } from '@/contexts/PermissionContext';
+import { useAdminAuth } from '@/contexts/AdminAuthContext';
+import { formatPay, getPositionSalaries, isCompensationAdmin, parseOptionalPay, savePositionWithSalary } from '@/lib/employeeCompensation';
 import {
   createEmployeeDepartment,
   createEmployeePosition,
@@ -67,18 +69,36 @@ const movePositionBefore = (departments, movingId, targetDepartmentId, targetPos
 const EmployeeDepartmentsManager = ({ departments, onRefresh }) => {
   const { toast } = useToast();
   const { hasPerm, hasUiRoles, isSuperadmin } = usePermissionContext();
+  const { adminProfile } = useAdminAuth();
   const canManage = isSuperadmin || !hasUiRoles || hasPerm('employees.create');
+  const canSeeSalary = isCompensationAdmin(adminProfile);
   const dropCommittedRef = useRef(false);
   const orderedDepartmentsRef = useRef(cloneHierarchy(departments));
   const dragStartHierarchyRef = useRef(cloneHierarchy(departments));
   const [orderedDepartments, setOrderedDepartments] = useState(() => orderedDepartmentsRef.current);
   const [dialog, setDialog] = useState(null);
   const [name, setName] = useState('');
+  const [baseSalary, setBaseSalary] = useState('');
+  const [positionSalaries, setPositionSalaries] = useState(null);
   const [saving, setSaving] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [dragState, setDragState] = useState(null);
   const [activeDropDepartmentId, setActiveDropDepartmentId] = useState(null);
+
+  useEffect(() => {
+    if (!canSeeSalary) return;
+    let active = true;
+    getPositionSalaries().then((salaries) => {
+      if (active) setPositionSalaries(salaries);
+    }).catch((error) => {
+      if (active) {
+        setPositionSalaries(null);
+        toast({ title: 'Unable to Load Base Salaries', description: error.message, variant: 'destructive' });
+      }
+    });
+    return () => { active = false; };
+  }, [canSeeSalary, departments, toast]);
 
   useEffect(() => {
     if (!dragState && !savingOrder && !hasUnsavedChanges) {
@@ -93,8 +113,9 @@ const EmployeeDepartmentsManager = ({ departments, onRefresh }) => {
       toast({ title: 'Unsaved Arrangement', description: 'Save or discard the hierarchy changes before editing departments or positions.' });
       return;
     }
-    setDialog(nextDialog);
+    setDialog({ ...nextDialog, editSalary: Boolean(positionSalaries) });
     setName(nextDialog?.name || '');
+    setBaseSalary(String(positionSalaries?.[nextDialog.id] ?? ''));
   };
 
   const closeDialog = () => {
@@ -108,6 +129,8 @@ const EmployeeDepartmentsManager = ({ departments, onRefresh }) => {
     try {
       if (dialog.mode === 'create-department') {
         await createEmployeeDepartment(name);
+      } else if (canSeeSalary && dialog.editSalary && (dialog.mode === 'create-position' || dialog.type === 'position')) {
+        await savePositionWithSalary({ id: dialog.id, departmentId: dialog.departmentId, name: name.trim(), salary: parseOptionalPay(baseSalary) });
       } else if (dialog.mode === 'create-position') {
         await createEmployeePosition(dialog.departmentId, name);
       } else {
@@ -296,7 +319,7 @@ const EmployeeDepartmentsManager = ({ departments, onRefresh }) => {
                   {department.positions.map((position) => (
                     <div
                       key={position.id}
-                      className={`flex items-center justify-between gap-3 rounded-xl border bg-white px-3 py-3 transition ${dragState?.type === 'position' && dragState.id === position.id ? 'border-blue-300 opacity-50' : 'border-slate-100'}`}
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white px-3 py-3 transition ${dragState?.type === 'position' && dragState.id === position.id ? 'border-blue-300 opacity-50' : 'border-slate-100'}`}
                       onDragOver={(event) => dragPositionOver(event, department.id, position.id)}
                       onDrop={commitDragDraft}
                     >
@@ -316,6 +339,12 @@ const EmployeeDepartmentsManager = ({ departments, onRefresh }) => {
                         )}
                         <span className="truncate text-sm font-semibold text-slate-700">{position.name}</span>
                       </div>
+                      {canSeeSalary && (
+                        <div className="ml-auto w-24 shrink-0 text-right sm:w-32">
+                          <span className="block text-xs text-muted-foreground">Base Salary</span>
+                          <span className="text-sm font-medium">{positionSalaries?.[position.id] != null ? `${formatPay(positionSalaries[position.id])} BHD` : '—'}</span>
+                        </div>
+                      )}
                       <PermissionGate permission="employees.create">
                         <div className="flex items-center gap-1">
                           <Button variant="ghost" size="icon" disabled={hasUnsavedChanges || savingOrder} className="h-8 w-8" onClick={() => openDialog({ mode: 'edit', type: 'position', id: position.id, name: position.name })} aria-label={`Rename ${position.name}`}><Edit3 className="h-4 w-4" /></Button>
@@ -357,13 +386,20 @@ const EmployeeDepartmentsManager = ({ departments, onRefresh }) => {
       <Dialog open={Boolean(dialog)} onOpenChange={(open) => !open && closeDialog()}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{dialog?.mode === 'create-department' ? 'Add Department' : dialog?.mode === 'create-position' ? 'Add Position' : 'Rename Item'}</DialogTitle>
+            <DialogTitle>{dialog?.mode === 'create-department' ? 'Add Department' : dialog?.mode === 'create-position' ? 'Add Position' : dialog?.type === 'position' ? 'Edit Position' : 'Rename Item'}</DialogTitle>
             <DialogDescription>{dialog?.mode === 'create-position' ? `This position will be nested under ${dialog.departmentName}.` : 'This order and label will be used throughout the employee directory.'}</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="employee-directory-name">Name</Label>
             <Input id="employee-directory-name" value={name} onChange={(event) => setName(event.target.value)} autoFocus onKeyDown={(event) => event.key === 'Enter' && handleSave()} />
           </div>
+          {canSeeSalary && (dialog?.mode === 'create-position' || dialog?.type === 'position') && (
+            <div className="space-y-2">
+              <Label htmlFor="position-base-salary">Base Salary (BHD)</Label>
+              <Input id="position-base-salary" inputMode="decimal" value={baseSalary} onChange={(event) => setBaseSalary(event.target.value)}
+                disabled={saving || !dialog.editSalary} placeholder={dialog.editSalary ? 'Optional' : 'Salary data unavailable. Reopen this form to retry.'} />
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={closeDialog}>Cancel</Button>
             <Button type="button" onClick={handleSave} disabled={saving || !name.trim()}>{saving ? 'Saving...' : 'Save'}</Button>

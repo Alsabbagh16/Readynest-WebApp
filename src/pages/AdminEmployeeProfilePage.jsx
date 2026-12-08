@@ -30,6 +30,7 @@ import { useToast } from "@/components/ui/use-toast";
 import EmployeeReportsCard from '@/components/AdminDashboard/EmployeeReportsCard';
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { usePermissionContext } from '@/contexts/PermissionContext';
+import { formatPay, getEmployeeBonus, getPositionSalary, isCompensationAdmin } from '@/lib/employeeCompensation';
 
 const formatDateSafe = (dateString) => {
     if (!dateString) return 'N/A';
@@ -403,7 +404,7 @@ const EmployeeOtherDetailsCard = ({ employee }) => {
     );
 };
 
-const EmployeeIdentityCard = ({ canManage, employee, onToggleJobVisibility, pastJobsCount, upcomingJobsCount, showMessaging = true }) => {
+const EmployeeIdentityCard = ({ canManage, compensation, employee, onToggleJobVisibility, pastJobsCount, upcomingJobsCount, showMessaging = true }) => {
     const employmentType = employee.is_part_timer ? 'Part-Time' : 'Regular';
     const status = employee.role === 'suspended' || employee.status === 'suspended' ? 'Suspended' : 'Active';
     const whatsAppPhone = String(employee.mobile || '').replace(/[^\d]/g, '');
@@ -454,6 +455,17 @@ const EmployeeIdentityCard = ({ canManage, employee, onToggleJobVisibility, past
                     <DetailField label="Status" value={status} />
                     <DetailField label="Department" value={employee.department?.name} />
                     <DetailField label="Position" value={employee.employee_position?.name || employee.position || (employee.is_part_timer ? 'Part Timer' : 'Employee')} />
+                    {compensation && (employee.position_id || compensation.bonus != null) && (
+                        <DetailField label="Base Salary" value={(
+                            <>
+                                {compensation.baseSalary != null && formatPay(compensation.baseSalary)}
+                                {compensation.bonus != null && (
+                                    <span className="text-emerald-700 dark:text-emerald-300">{compensation.baseSalary != null && ' '}+ {formatPay(compensation.bonus)}</span>
+                                )}
+                                {compensation.baseSalary == null && compensation.bonus == null ? 'Not set' : ' BHD'}
+                            </>
+                        )} />
+                    )}
                     <DetailField label="Preferred Off Day" value={employee.preferred_off_day || 'No preference'} />
                 </div>
                 <div className="mt-5 flex items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-left">
@@ -1256,6 +1268,7 @@ const AdminEmployeeProfilePage = ({ employeeId = null, selfService = false }) =>
     const { hasPerm, hasUiRoles, isSuperadmin } = usePermissionContext();
 
     const [employee, setEmployee] = useState(null);
+    const [compensation, setCompensation] = useState(null);
     const [assignedServices, setAssignedServices] = useState([]);
     const [employeeDocuments, setEmployeeDocuments] = useState([]);
     const [partTimePayouts, setPartTimePayouts] = useState([]);
@@ -1278,6 +1291,23 @@ const AdminEmployeeProfilePage = ({ employeeId = null, selfService = false }) =>
         isSuperadmin
         || (hasUiRoles ? hasPerm('employees.create') : ['admin', 'superadmin'].includes(adminProfile.role))
     );
+    const canViewCompensation = !selfService && isCompensationAdmin(adminProfile);
+    const employeePositionId = employee?.position_id;
+    const loadedEmployeeId = employee?.id;
+
+    useEffect(() => {
+        setCompensation(null);
+        if (!canViewCompensation || !id || loadedEmployeeId !== id) return;
+        let active = true;
+        Promise.all([getPositionSalary(employeePositionId), getEmployeeBonus(id)])
+            .then(([baseSalary, bonus]) => {
+                if (active) setCompensation({ employeeId: id, positionId: employeePositionId, baseSalary, bonus });
+            })
+            .catch((error) => {
+                if (active) toast({ title: 'Unable to Load Salary Details', description: error.message, variant: 'destructive' });
+            });
+        return () => { active = false; };
+    }, [canViewCompensation, employeePositionId, id, loadedEmployeeId, toast]);
 
     const fetchEmployeeData = useCallback(async () => {
         setLoading(true);
@@ -1621,6 +1651,8 @@ const AdminEmployeeProfilePage = ({ employeeId = null, selfService = false }) =>
             <div className="grid min-w-0 max-w-full gap-5 lg:grid-cols-12">
                 <EmployeeIdentityCard
                     canManage={canManageEmployees}
+                    compensation={canViewCompensation && compensation?.employeeId === employee.id
+                        && compensation.positionId === employee.position_id ? compensation : null}
                     employee={employee}
                     onToggleJobVisibility={handleToggleJobVisibility}
                     pastJobsCount={completedJobs.length}
